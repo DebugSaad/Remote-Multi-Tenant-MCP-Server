@@ -9,16 +9,19 @@ import pytest
 from starlette.testclient import TestClient
 
 from src.mcp_server.main import create_app
+from tests.auth_helper import create_test_token, get_test_token_validator
 
 
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     """Module-scoped TestClient ensuring full lifespan and single task group."""
-    app = create_app()
+    validator = get_test_token_validator()
+    app = create_app(token_validator=validator)
+    token = create_test_token()
     with TestClient(
         app,
         base_url="http://testserver",
-        headers={"Authorization": "Bearer test-phase2-token"},
+        headers={"Authorization": f"Bearer {token}"},
     ) as test_client:
         yield test_client
 

@@ -173,6 +173,151 @@ def setup_inspector_client(client: httpx.Client, headers: dict) -> str:
     return client_uuid
 
 
+def configure_dcr_policies(client: httpx.Client, headers: dict) -> None:
+    """
+    Enable Dynamic Client Registration (DCR) with sensible security policies.
+    Removes restrictive 'Trusted Hosts' requirement that blocks anonymous DCR,
+    while retaining Max Clients Limit, Full Scope Disabled, Allowed Client Scopes, and Consent Required.
+    Also ensures the default 'roles' client scope contains the audience mapper so
+    all dynamically registered clients (e.g. Claude Desktop) produce tokens with MCP_RESOURCE_URL in aud.
+    """
+    logger.info("Configuring DCR policies and realm default audience mapper...")
+
+    # 1. Add audience mapper to the default 'roles' client scope
+    scopes_res = client.get(f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes", headers=headers)
+    scopes_res.raise_for_status()
+    scopes = scopes_res.json()
+
+    roles_scope = next((s for s in scopes if s["name"] == "roles"), None)
+    if roles_scope:
+        mappers_res = client.get(
+            f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes/{roles_scope['id']}/protocol-mappers/models",
+            headers=headers,
+        )
+        mappers_res.raise_for_status()
+        mappers = mappers_res.json()
+
+        if not any(m["name"] == "mcp-resource-audience" for m in mappers):
+            logger.info("Adding audience mapper to default 'roles' scope for DCR compatibility...")
+            r = client.post(
+                f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes/{roles_scope['id']}/protocol-mappers/models",
+                json={
+                    "name": "mcp-resource-audience",
+                    "protocol": "openid-connect",
+                    "protocolMapper": "oidc-audience-mapper",
+                    "consentRequired": False,
+                    "config": {
+                        "included.custom.audience": MCP_RESOURCE_URL,
+                        "id.token.claim": "false",
+                        "access.token.claim": "true",
+                        "introspection.token.claim": "true",
+                    },
+                },
+                headers=headers,
+            )
+            r.raise_for_status()
+            logger.info("Audience mapper added to 'roles' client scope.")
+        else:
+            logger.info("Audience mapper already present in 'roles' client scope.")
+
+    # Ensure 'mcp' client scope exists and is a default realm client scope
+    mcp_scope = next((s for s in scopes if s["name"] == "mcp"), None)
+    if not mcp_scope:
+        logger.info("Creating 'mcp' client scope...")
+        create_scope = client.post(
+            f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes",
+            json={
+                "name": "mcp",
+                "description": "Access to Remote Multi-Tenant MCP Server",
+                "protocol": "openid-connect",
+                "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
+            },
+            headers=headers,
+        )
+        create_scope.raise_for_status()
+        scopes_res = client.get(f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes", headers=headers)
+        scopes_res.raise_for_status()
+        mcp_scope = next((s for s in scopes_res.json() if s["name"] == "mcp"), None)
+
+    if mcp_scope:
+        # Ensure 'mcp' scope itself carries the audience mapper so ?scope=mcp requests always get aud
+        mcp_mappers_res = client.get(
+            f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes/{mcp_scope['id']}/protocol-mappers/models",
+            headers=headers,
+        )
+        mcp_mappers_res.raise_for_status()
+        if not any(m["name"] == "mcp-resource-audience" for m in mcp_mappers_res.json()):
+            client.post(
+                f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/client-scopes/{mcp_scope['id']}/protocol-mappers/models",
+                json={
+                    "name": "mcp-resource-audience",
+                    "protocol": "openid-connect",
+                    "protocolMapper": "oidc-audience-mapper",
+                    "consentRequired": False,
+                    "config": {
+                        "included.custom.audience": MCP_RESOURCE_URL,
+                        "id.token.claim": "false",
+                        "access.token.claim": "true",
+                        "introspection.token.claim": "true",
+                    },
+                },
+                headers=headers,
+            ).raise_for_status()
+            logger.info("Audience mapper added to 'mcp' client scope.")
+
+        default_scopes_res = client.get(
+            f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/default-default-client-scopes",
+            headers=headers,
+        )
+        default_scopes_res.raise_for_status()
+        if not any(s["id"] == mcp_scope["id"] for s in default_scopes_res.json()):
+            add_def = client.put(
+                f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/default-default-client-scopes/{mcp_scope['id']}",
+                headers=headers,
+            )
+            add_def.raise_for_status()
+            logger.info("Added 'mcp' as a default realm client scope.")
+
+        # Also attach 'mcp' scope to existing mcp-inspector client if needed
+        clients_res = client.get(
+            f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/clients?clientId={CLIENT_ID}",
+            headers=headers,
+        )
+        clients_res.raise_for_status()
+        if clients_res.json():
+            kc_client_id = clients_res.json()[0]["id"]
+            c_scopes = client.get(
+                f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/clients/{kc_client_id}/default-client-scopes",
+                headers=headers,
+            )
+            c_scopes.raise_for_status()
+            if not any(s["id"] == mcp_scope["id"] for s in c_scopes.json()):
+                client.put(
+                    f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/clients/{kc_client_id}/default-client-scopes/{mcp_scope['id']}",
+                    headers=headers,
+                ).raise_for_status()
+                logger.info("Added 'mcp' scope to '%s'.", CLIENT_ID)
+
+    # 2. Adjust Client Registration Policies for anonymous access
+    comp_res = client.get(
+        f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/components?type=org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy",
+        headers=headers,
+    )
+    comp_res.raise_for_status()
+    components = comp_res.json()
+
+    # Find and delete 'Trusted Hosts' policy under anonymous subType
+    for comp in components:
+        if comp.get("providerId") == "trusted-hosts" and comp.get("subType") == "anonymous":
+            logger.info("Removing restrictive 'Trusted Hosts' anonymous policy (ID: %s)...", comp["id"])
+            del_res = client.delete(
+                f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/components/{comp['id']}",
+                headers=headers,
+            )
+            del_res.raise_for_status()
+            logger.info("Removed 'Trusted Hosts' policy. DCR is now enabled for anonymous clients.")
+
+
 def setup_user(client: httpx.Client, headers: dict, username: str, email: str, first: str, last: str, password: str) -> str:
     """Ensure a user exists with password credentials."""
     users_res = client.get(f"{KEYCLOAK_BASE_URL}/admin/realms/{REALM_NAME}/users?username={username}", headers=headers)
@@ -286,20 +431,23 @@ def main():
         # 3. Setup Inspector Client with PKCE and Audience Mapper
         setup_inspector_client(client, headers)
 
-        # 4. Setup Test User: Ali
+        # 4. Configure Dynamic Client Registration (DCR) policies & default scope audience
+        configure_dcr_policies(client, headers)
+
+        # 5. Setup Test User: Ali
         ali_uuid = setup_user(client, headers, "ali", "ali@example.com", "Ali", "Tenant", "password123")
 
-        # 5. Setup Test User: Sara (with admin role)
+        # 6. Setup Test User: Sara (with admin role)
         sara_uuid = setup_user(client, headers, "sara", "sara@example.com", "Sara", "Admin", "password123")
         assign_role_to_user(client, headers, sara_uuid, admin_role)
 
-        # 6. Verify Token Issuance & Audience Mapper
+        # 7. Verify Token Issuance & Audience Mapper
         logger.info("\n--- Verifying Token Issuance ---")
         ali_claims = verify_token_issuance("ali", "password123")
         sara_claims = verify_token_issuance("sara", "password123")
         assert "admin" in sara_claims.get("realm_access", {}).get("roles", [])
 
-        # 7. Export Realm JSON
+        # 8. Export Realm JSON
         export_realm(client, headers, Path("infra/keycloak/mcp-realm.json"))
 
         logger.info("\nKeycloak configured successfully!")

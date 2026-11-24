@@ -14,6 +14,8 @@ from starlette.responses import JSONResponse, Response
 
 from src.mcp_server.auth.discovery import get_metadata_response
 from src.mcp_server.auth.middleware import AuthMiddleware
+from src.mcp_server.auth.token_validator import TokenValidator
+from src.mcp_server.auth.users import UserService
 from src.mcp_server.config import settings
 from src.mcp_server.notes.tools import register_notes_tools
 from src.mcp_server.shared.db import close_db, init_db
@@ -61,11 +63,14 @@ async def oauth_protected_resource_mcp(request: Request) -> Response:
 
 # 6. Application Factory for Streamable HTTP ASGI application
 transport_security = TransportSecuritySettings(
-    enable_dns_rebinding_protection=False
+    enable_dns_rebinding_protection=settings.app_env != "development"
 )
 
 
-def create_app() -> Starlette:
+def create_app(
+    token_validator: TokenValidator | None = None,
+    user_service: type[UserService] | UserService | None = None,
+) -> Starlette:
     """Create a new Starlette application instance with lifespan DB management and auth."""
     app_instance = server.streamable_http_app(
         streamable_http_path="/mcp",
@@ -75,6 +80,7 @@ def create_app() -> Starlette:
 
     @asynccontextmanager
     async def app_lifespan(starlette_app: Starlette):
+        await close_db()
         init_db()
         try:
             async with _original_lifespan(starlette_app):
@@ -83,7 +89,11 @@ def create_app() -> Starlette:
             await close_db()
 
     app_instance.router.lifespan_context = app_lifespan
-    app_instance.add_middleware(AuthMiddleware)
+    app_instance.add_middleware(
+        AuthMiddleware,
+        token_validator=token_validator,
+        user_service=user_service,
+    )
     return app_instance
 
 

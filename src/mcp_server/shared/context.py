@@ -1,30 +1,62 @@
 """
 Tenant context management.
-Maintains the active user context for MCP tool invocations.
-Phase 2: Defaults to TEST_USER_ID.
-Phase 3: Populated from verified JWT claims in auth middleware.
+Maintains the active request-scoped user context for MCP tool invocations and database RLS.
+Populated from verified JWT claims and database user records in authentication middleware.
 """
 
 from contextvars import ContextVar
-from src.mcp_server.config import TEST_USER_ID
+from dataclasses import dataclass
+from typing import Any
 
-# ContextVar for request-scoped tenant identity
+
+@dataclass
+class AuthenticatedUser:
+    """Represents the authenticated tenant user in request context."""
+
+    id: str  # internal database UUID in users.id
+    external_id: str  # token 'sub' identity claim
+    email: str | None = None
+    role: str = "user"
+    is_active: bool = True
+
+
+# ContextVar for request-scoped tenant identity (internal UUID string)
 _current_user_ctx: ContextVar[str | None] = ContextVar("current_user_id", default=None)
+_current_user_obj_ctx: ContextVar[AuthenticatedUser | None] = ContextVar("current_user_obj", default=None)
 
 
 def get_current_user_id() -> str:
     """
-    Return the authenticated user ID for the current tool execution.
+    Return the authenticated internal user ID (UUID string) for the current tool execution.
 
-    In Phase 2: Returns the constant TEST_USER_ID.
-    In Phase 3: Returns the verified user UUID extracted from the OAuth 2.1 token.
+    Raises:
+        RuntimeError: If called outside an authenticated request context.
     """
-    return _current_user_ctx.get() or TEST_USER_ID
+    user_id = _current_user_ctx.get()
+    if not user_id:
+        raise RuntimeError("No authenticated user context found for the current request.")
+    return user_id
+
+
+def get_current_user() -> AuthenticatedUser | None:
+    """Return the active AuthenticatedUser object if present in context."""
+    return _current_user_obj_ctx.get()
+
+
+def set_current_user(user: AuthenticatedUser | None) -> tuple[Any, Any]:
+    """Set the authenticated user record and internal user ID in request context."""
+    if user is None:
+        return (_current_user_ctx.set(None), _current_user_obj_ctx.set(None))
+    return (_current_user_ctx.set(user.id), _current_user_obj_ctx.set(user))
+
+
+def reset_current_user(tokens: tuple[Any, Any]) -> None:
+    """Reset the request-scoped user context using tokens from set_current_user."""
+    id_token, obj_token = tokens
+    _current_user_ctx.reset(id_token)
+    _current_user_obj_ctx.reset(obj_token)
 
 
 def set_current_user_id(user_id: str | None) -> None:
-    """
-    Set the active tenant user UUID for the current context/request.
-    Primarily used by authentication middleware in Phase 3 and unit tests.
-    """
+    """Set the active tenant user UUID string directly in context."""
     _current_user_ctx.set(user_id)

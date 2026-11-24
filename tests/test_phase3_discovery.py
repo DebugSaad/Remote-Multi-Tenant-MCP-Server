@@ -6,6 +6,7 @@ and unauthenticated 401 challenge with WWW-Authenticate header.
 from starlette.testclient import TestClient
 from src.mcp_server.config import settings
 from src.mcp_server.main import create_app
+from tests.auth_helper import create_test_token, get_test_token_validator
 
 
 def test_root_protected_resource_metadata() -> None:
@@ -78,12 +79,14 @@ def test_unauthenticated_request_returns_401_challenge() -> None:
 
 
 def test_bearer_token_passes_auth_middleware() -> None:
-    """Verify request with Bearer token passes the auth barrier."""
-    app = create_app()
+    """Verify request with valid Bearer token passes the auth barrier."""
+    validator = get_test_token_validator()
+    app = create_app(token_validator=validator)
+    token = create_test_token()
     with TestClient(app, base_url="http://localhost:8000") as client:
         res = client.post(
             "/mcp",
-            headers={"Authorization": "Bearer mock-token"},
+            headers={"Authorization": f"Bearer {token}"},
             json={
                 "jsonrpc": "2.0",
                 "id": 1,

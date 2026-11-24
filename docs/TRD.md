@@ -413,7 +413,7 @@ This matches the Version 1 Task List.
 | Race conditions in the rate limiter | Single atomic Lua script; concurrent tests |
 | Event buffer grows without bound | Cap length and set expiry |
 | JWKS fetch failure blocks all requests | Cache keys with a refresh and a short grace period |
-| Keycloak lacks resource support | Keycloak lacks resource support, so we rely on the audience mapper. Re-check after upgrading to 26.8. |
+| Keycloak lacks resource support, so we rely on the audience mapper | Re-check after upgrading to 26.8 |
 
 ---
 

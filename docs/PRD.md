@@ -114,7 +114,7 @@ Priority: **P0** = must have for v1, **P1** = should have, **P2** = nice to have
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-1 | Users log in through OAuth 2.1 with PKCE | P0 |
-| FR-2 | MCP clients can register themselves and obtain access tokens | P0 |
+| FR-2 | MCP clients obtain access tokens through a pre-registered client, with DCR or CIMD where supported | P0 |
 | FR-3 | Tokens expire, can be refreshed, and can be revoked | P0 |
 | FR-4 | Every request is tied to a verified user | P0 |
 
@@ -253,7 +253,7 @@ There is **no custom screen in v1**. The AI assistant's chat window is the inter
 - Users have an AI client that supports remote MCP servers with OAuth.
 - An existing auth server (Keycloak or similar) handles login. A custom one is not built.
 - Free tiers and local Docker are enough for development and the demo.
-- The MCP authorization specification may change, so it must be re-checked before building login.
+- targets MCP spec 2026-07-28, where DCR is deprecated.
 - No LLM key is needed, because the AI client brings its own.
 
 ---

@@ -78,7 +78,7 @@ sequenceDiagram
     Server-->>Client: 401 Unauthorized + WWW-Authenticate header
     Client->>Server: 2. GET /.well-known/oauth-protected-resource
     Server-->>Client: Auth server metadata & endpoints
-    Client->>Auth: 3. Dynamic Client Registration (RFC 7591)
+    Client->>Auth: 3. Client ID: pre-registered (v1), DCR fallback, CIMD optional
     Auth-->>Client: Client credentials
     Client->>Auth: 4. Open Login Page (PKCE Challenge)
     User->>Auth: 5. User signs in & approves consent

@@ -14,14 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from src.mcp_server.config import TEST_USER_ID, settings
+from src.mcp_server.config import settings
+
+DEFAULT_SEED_USER_ID = "00000000-0000-0000-0000-000000000001"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("seed")
 
 
 async def seed_test_user(
-    user_id: str = TEST_USER_ID,
+    user_id: str = DEFAULT_SEED_USER_ID,
     external_id: str = "test-user-001",
     email: str = "test@example.com",
     role: str = "user",

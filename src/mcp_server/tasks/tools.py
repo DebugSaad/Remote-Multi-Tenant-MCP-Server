@@ -1,19 +1,15 @@
 """
 Tasks MCP tools.
-Thin tool handlers that validate input, delegate to TasksService, and return outputs.
+Exposes private task tracking tools to MCP clients.
 """
 
+from datetime import date
 from typing import Any
-from pydantic import ValidationError
+import uuid
 
 from mcp.server import MCPServer
 from src.mcp_server.shared.context import get_current_user_id
-from src.mcp_server.tasks.schemas import (
-    AddTaskInput,
-    CompleteTaskInput,
-    ListTasksInput,
-)
-from src.mcp_server.tasks.service import TasksService
+from src.mcp_server.tasks.repository import TasksRepository
 
 
 def register_tasks_tools(server: MCPServer) -> None:
@@ -25,13 +21,16 @@ def register_tasks_tools(server: MCPServer) -> None:
     )
     async def add_task(title: str, due_date: str | None = None) -> dict[str, Any]:
         """Add a task. Returns the created task ID."""
-        try:
-            validated = AddTaskInput(title=title, due_date=due_date)  # type: ignore[arg-type]
-        except ValidationError as e:
-            return {"error": f"Invalid input: {e.errors()[0]['msg']}"}
+        if not (1 <= len(title.strip()) <= 200):
+            return {"error": "Invalid input: title must be between 1 and 200 characters"}
 
-        user_id = get_current_user_id()
-        return await TasksService.add_task(user_id, validated.title, validated.due_date)
+        if due_date:
+            try:
+                date.fromisoformat(due_date)
+            except ValueError:
+                return {"error": "Invalid input: due_date must be in YYYY-MM-DD format"}
+
+        return await TasksRepository.add_task(get_current_user_id(), title.strip(), due_date=due_date)
 
     @server.tool(
         name="list_tasks",
@@ -42,13 +41,12 @@ def register_tasks_tools(server: MCPServer) -> None:
         limit: int = 20,
     ) -> list[dict[str, Any]] | dict[str, str]:
         """List tasks."""
-        try:
-            validated = ListTasksInput(status=status, limit=limit)  # type: ignore[arg-type]
-        except ValidationError as e:
-            return {"error": f"Invalid input: {e.errors()[0]['msg']}"}
+        if status and status not in ("open", "done"):
+            return {"error": "Invalid input: status must be 'open' or 'done'"}
 
-        user_id = get_current_user_id()
-        return await TasksService.list_tasks(user_id, validated.status, validated.limit)
+        return await TasksRepository.list_tasks(
+            get_current_user_id(), status=status, limit=max(1, min(limit, 100))
+        )
 
     @server.tool(
         name="complete_task",
@@ -57,12 +55,9 @@ def register_tasks_tools(server: MCPServer) -> None:
     async def complete_task(id: str) -> dict[str, Any] | str:
         """Mark a task done. Returns updated status or 'Not found'."""
         try:
-            validated = CompleteTaskInput(id=id)  # type: ignore[arg-type]
-        except ValidationError:
+            uuid.UUID(str(id))
+        except (ValueError, AttributeError):
             return "Not found"
 
-        user_id = get_current_user_id()
-        completed = await TasksService.complete_task(user_id, validated.id)
-        if completed is None:
-            return "Not found"
-        return completed
+        result = await TasksRepository.complete_task(get_current_user_id(), id)
+        return result if result is not None else "Not found"

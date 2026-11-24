@@ -1,19 +1,13 @@
 """
 Notes MCP tools.
-Thin tool handlers that validate input, delegate to NotesService, and return outputs.
+Exposes private notes CRUD tools to MCP clients.
 """
 
 from typing import Any
-from pydantic import ValidationError
+import uuid
 
 from mcp.server import MCPServer
-from src.mcp_server.notes.schemas import (
-    CreateNoteInput,
-    DeleteNoteInput,
-    GetNoteInput,
-    ListNotesInput,
-)
-from src.mcp_server.notes.service import NotesService
+from src.mcp_server.notes.repository import NotesRepository
 from src.mcp_server.shared.context import get_current_user_id
 
 
@@ -26,13 +20,12 @@ def register_notes_tools(server: MCPServer) -> None:
     )
     async def create_note(title: str, content: str = "") -> dict[str, Any]:
         """Save a new note. Returns the created note ID."""
-        try:
-            validated = CreateNoteInput(title=title, content=content)
-        except ValidationError as e:
-            return {"error": f"Invalid input: {e.errors()[0]['msg']}"}
+        if not (1 <= len(title.strip()) <= 200):
+            return {"error": "Invalid input: title must be between 1 and 200 characters"}
+        if len(content) > 10000:
+            return {"error": "Invalid input: content must be at most 10000 characters"}
 
-        user_id = get_current_user_id()
-        return await NotesService.create_note(user_id, validated.title, validated.content)
+        return await NotesRepository.create_note(get_current_user_id(), title.strip(), content)
 
     @server.tool(
         name="list_notes",
@@ -43,13 +36,12 @@ def register_notes_tools(server: MCPServer) -> None:
         limit: int = 20,
     ) -> list[dict[str, Any]] | dict[str, str]:
         """List the user's notes."""
-        try:
-            validated = ListNotesInput(query=query, limit=limit)
-        except ValidationError as e:
-            return {"error": f"Invalid input: {e.errors()[0]['msg']}"}
+        if query is not None and len(query) > 100:
+            return {"error": "Invalid input: query must be at most 100 characters"}
 
-        user_id = get_current_user_id()
-        return await NotesService.list_notes(user_id, validated.query, validated.limit)
+        return await NotesRepository.list_notes(
+            get_current_user_id(), query=query, limit=max(1, min(limit, 100))
+        )
 
     @server.tool(
         name="get_note",
@@ -58,15 +50,12 @@ def register_notes_tools(server: MCPServer) -> None:
     async def get_note(id: str) -> dict[str, Any] | str:
         """Read one note by ID. Returns 'Not found' if missing or unowned."""
         try:
-            validated = GetNoteInput(id=id)  # type: ignore[arg-type]
-        except ValidationError:
+            uuid.UUID(str(id))
+        except (ValueError, AttributeError):
             return "Not found"
 
-        user_id = get_current_user_id()
-        note = await NotesService.get_note(user_id, validated.id)
-        if note is None:
-            return "Not found"
-        return note
+        note = await NotesRepository.get_note(get_current_user_id(), id)
+        return note if note is not None else "Not found"
 
     @server.tool(
         name="delete_note",
@@ -75,12 +64,9 @@ def register_notes_tools(server: MCPServer) -> None:
     async def delete_note(id: str) -> dict[str, Any] | str:
         """Delete one note by ID. Returns confirmation or 'Not found'."""
         try:
-            validated = DeleteNoteInput(id=id)  # type: ignore[arg-type]
-        except ValidationError:
+            uuid.UUID(str(id))
+        except (ValueError, AttributeError):
             return "Not found"
 
-        user_id = get_current_user_id()
-        deleted = await NotesService.delete_note(user_id, validated.id)
-        if not deleted:
-            return "Not found"
-        return {"deleted": True}
+        deleted = await NotesRepository.delete_note(get_current_user_id(), id)
+        return {"deleted": True} if deleted else "Not found"
