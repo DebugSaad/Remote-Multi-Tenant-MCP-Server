@@ -42,11 +42,12 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     GRANT CONNECT ON DATABASE "$POSTGRES_DB" TO app_user;
     GRANT CONNECT ON DATABASE "$POSTGRES_DB" TO app_admin;
 
-    -- Grant public schema permissions
-    GRANT USAGE, CREATE ON SCHEMA public TO app_user;
-    GRANT USAGE, CREATE ON SCHEMA public TO app_admin;
+    -- Grant public schema usage only. Application roles must not create
+    -- objects, because a table owner can bypass row-level security.
+    GRANT USAGE ON SCHEMA public TO app_user;
+    GRANT USAGE ON SCHEMA public TO app_admin;
 
-    -- Default privileges for future tables created in public schema
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_user;
+    -- Table and sequence privileges are granted explicitly in migrations.
+    -- Do not use broad default privileges here; they hide least-privilege
+    -- mistakes and can give app_user write access to audit tables.
 EOSQL

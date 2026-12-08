@@ -216,10 +216,10 @@ pip install -r requirements.txt
 ## 7. Version 1 Roadmap
 
 - [x] **Phase 0: Setup** — Docker Compose (Postgres RLS roles, Redis auth/capping), environment configuration, project documentation.
-- [ ] **Phase 1: Basic MCP Server** — Minimal FastAPI server with Streamable HTTP transport, dummy tool, and `/health`.
-- [ ] **Phase 2: Database and Tools** — Schema migrations, Pydantic validation, and domain tools (`notes`, `tasks`) with test user context.
-- [ ] **Phase 3: Authentication** — Keycloak OAuth 2.1 integration, PKCE flow, JWKS verification, and dynamic user provisioning.
-- [ ] **Phase 4: Data Isolation** — Application filter enforcement, PostgreSQL Row-Level Security (`FORCE RLS`), and automated cross-tenant test suite.
+- [x] **Phase 1: Basic MCP Server** — Minimal FastAPI server with Streamable HTTP transport, dummy tool, and `/health`.
+- [x] **Phase 2: Database and Tools** — Schema migrations, Pydantic validation, and domain tools (`notes`, `tasks`) with test user context.
+- [x] **Phase 3: Authentication** — Keycloak OAuth 2.1 integration, PKCE flow, JWKS verification, and dynamic user provisioning.
+- [x] **Phase 4: Data Isolation** — Application filter enforcement, PostgreSQL Row-Level Security (`FORCE RLS`), role hardening, and automated cross-tenant/RLS test suite.
 - [ ] **Phase 5: Rate Limiting** — Redis Token Bucket with Lua script (20 burst, 60/min, 2 per write) and `429 Retry-After` handling.
 - [ ] **Phase 6: Sessions & Resumable Streaming** — Redis session store, `Mcp-Session-Id`, and SSE event stream resume via `Last-Event-ID`.
 - [ ] **Phase 7: Audit & Observability** — Execution logging in `audit_log`, `get_my_activity` tool, Prometheus metrics, and Grafana dashboard.

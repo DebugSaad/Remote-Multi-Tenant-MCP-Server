@@ -63,24 +63,22 @@ class TasksRepository:
     ) -> list[dict[str, Any]]:
         """List tasks belonging to user_id, optionally filtered by status ('open' or 'done')."""
         async with get_db_transaction(str(user_id)) as session:
-            params: dict[str, Any] = {
-                "user_id": str(user_id),
-                "limit": limit,
-            }
-            where_clauses = ["owner_id = :user_id"]
-
-            if status:
-                where_clauses.append("status = :status")
-                params["status"] = status
-
-            sql_str = f"""
+            sql = text("""
                 SELECT id, title, due_date, status
                 FROM tasks
-                WHERE {" AND ".join(where_clauses)}
+                WHERE owner_id = :user_id
+                  AND (CAST(:status AS TEXT) IS NULL OR status = :status)
                 ORDER BY created_at DESC
                 LIMIT :limit;
-            """
-            result = await session.execute(text(sql_str), params)
+            """)
+            result = await session.execute(
+                sql,
+                {
+                    "user_id": str(user_id),
+                    "status": status,
+                    "limit": limit,
+                },
+            )
             return [
                 {
                     "id": str(r["id"]),

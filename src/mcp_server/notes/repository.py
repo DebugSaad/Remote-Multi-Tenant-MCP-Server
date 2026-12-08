@@ -47,25 +47,31 @@ class NotesRepository:
     ) -> list[dict[str, Any]]:
         """List notes belonging to user_id, optionally filtered by search text."""
         async with get_db_transaction(str(user_id)) as session:
-            params: dict[str, Any] = {
-                "user_id": str(user_id),
-                "limit": limit,
-            }
-            where_clauses = ["owner_id = :user_id"]
-
+            search: str | None = None
             if query:
                 escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                where_clauses.append("(title ILIKE :search ESCAPE '\\' OR content ILIKE :search ESCAPE '\\')")
-                params["search"] = f"%{escaped}%"
+                search = f"%{escaped}%"
 
-            sql_str = f"""
+            sql = text("""
                 SELECT id, title, created_at
                 FROM notes
-                WHERE {" AND ".join(where_clauses)}
+                WHERE owner_id = :user_id
+                  AND (
+                      CAST(:search AS TEXT) IS NULL
+                      OR title ILIKE :search ESCAPE '\\'
+                      OR content ILIKE :search ESCAPE '\\'
+                  )
                 ORDER BY created_at DESC
                 LIMIT :limit;
-            """
-            result = await session.execute(text(sql_str), params)
+            """)
+            result = await session.execute(
+                sql,
+                {
+                    "user_id": str(user_id),
+                    "search": search,
+                    "limit": limit,
+                },
+            )
             return [
                 {
                     "id": str(r["id"]),

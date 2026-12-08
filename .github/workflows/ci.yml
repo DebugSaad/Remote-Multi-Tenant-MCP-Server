@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and RLS isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: mcp_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mcp_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_ENV: development
+      APP_HOST: 127.0.0.1
+      APP_PORT: 8000
+      MCP_RESOURCE_URL: http://localhost:8000
+      AUTH_ISSUER_URL: http://localhost:8080/realms/mcp
+      AUTH_JWKS_URL: http://localhost:8080/realms/mcp/protocol/openid-connect/certs
+      ADMIN_ROLE_NAME: admin
+      DATABASE_URL: postgresql+asyncpg://app_user:app_user_password@localhost:5433/mcp_db
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5433/mcp_db
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Create application roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5433 -U postgres -d mcp_db -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE app_user LOGIN PASSWORD 'app_user_password' NOBYPASSRLS;
+          CREATE ROLE app_admin LOGIN PASSWORD 'app_admin_password' NOBYPASSRLS;
+          GRANT CONNECT ON DATABASE mcp_db TO app_user;
+          GRANT CONNECT ON DATABASE mcp_db TO app_admin;
+          GRANT USAGE ON SCHEMA public TO app_user;
+          GRANT USAGE ON SCHEMA public TO app_admin;
+          SQL
+
+      - name: Apply database migrations
+        run: alembic upgrade head
+
+      - name: Run test suite
+        run: pytest -q
