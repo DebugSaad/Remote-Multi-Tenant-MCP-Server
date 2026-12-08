@@ -18,6 +18,7 @@ from src.mcp_server.auth.token_validator import TokenValidator
 from src.mcp_server.auth.users import UserService
 from src.mcp_server.config import settings
 from src.mcp_server.notes.tools import register_notes_tools
+from src.mcp_server.rate_limit.limiter import RedisRateLimiter
 from src.mcp_server.shared.db import close_db, init_db
 from src.mcp_server.tasks.tools import register_tasks_tools
 
@@ -45,7 +46,7 @@ async def health_check(request: Request) -> Response:
         {
             "status": "healthy",
             "service": "remote-multi-tenant-mcp-server",
-            "phase": "Phase 3 - Authentication",
+            "phase": "Phase 5 - Rate Limiting",
         }
     )
 
@@ -70,8 +71,16 @@ transport_security = TransportSecuritySettings(
 def create_app(
     token_validator: TokenValidator | None = None,
     user_service: type[UserService] | UserService | None = None,
+    rate_limiter: RedisRateLimiter | None = None,
 ) -> Starlette:
     """Create a new Starlette application instance with lifespan DB management and auth."""
+    limiter = rate_limiter or RedisRateLimiter(
+        settings.redis_url,
+        burst=settings.rate_limit_burst,
+        per_minute=settings.rate_limit_per_minute,
+        write_cost=settings.rate_limit_write_cost,
+        key_ttl_seconds=settings.rate_limit_key_ttl_seconds,
+    )
     app_instance = server.streamable_http_app(
         streamable_http_path="/mcp",
         transport_security=transport_security,
@@ -87,12 +96,14 @@ def create_app(
                 yield
         finally:
             await close_db()
+            await limiter.close()
 
     app_instance.router.lifespan_context = app_lifespan
     app_instance.add_middleware(
         AuthMiddleware,
         token_validator=token_validator,
         user_service=user_service,
+        rate_limiter=limiter,
     )
     return app_instance
 

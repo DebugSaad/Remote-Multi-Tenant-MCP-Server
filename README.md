@@ -53,6 +53,7 @@ IT and security teams require oversight over agent actions:
 An automated agent or power user might trigger hundreds of rapid tool calls:
 - The server applies a **Token Bucket rate limiter per user** (e.g., 20 burst, 60 requests/min, writes cost 2 tokens).
 - If one user exceeds their quota, they receive an HTTP `429 Too Many Requests` with a clear `Retry-After` header. Other users remain completely unaffected.
+- If Redis is unavailable, write tools fail closed with `503` while read tools fail open (configurable) so a cache outage does not block read-only work.
 
 ### Use Case 5: Resilient Long-Running Streams & Resumption
 When an AI assistant triggers a tool that streams data:
@@ -220,7 +221,7 @@ pip install -r requirements.txt
 - [x] **Phase 2: Database and Tools** — Schema migrations, Pydantic validation, and domain tools (`notes`, `tasks`) with test user context.
 - [x] **Phase 3: Authentication** — Keycloak OAuth 2.1 integration, PKCE flow, JWKS verification, and dynamic user provisioning.
 - [x] **Phase 4: Data Isolation** — Application filter enforcement, PostgreSQL Row-Level Security (`FORCE RLS`), role hardening, and automated cross-tenant/RLS test suite.
-- [ ] **Phase 5: Rate Limiting** — Redis Token Bucket with Lua script (20 burst, 60/min, 2 per write) and `429 Retry-After` handling.
+- [x] **Phase 5: Rate Limiting** — Redis Token Bucket with atomic Lua script (20 burst, 60/min, 2 per write), `429 Retry-After` handling, per-user isolation, and tested block/recovery behavior.
 - [ ] **Phase 6: Sessions & Resumable Streaming** — Redis session store, `Mcp-Session-Id`, and SSE event stream resume via `Last-Event-ID`.
 - [ ] **Phase 7: Audit & Observability** — Execution logging in `audit_log`, `get_my_activity` tool, Prometheus metrics, and Grafana dashboard.
 - [ ] **Phase 8: Admin Management** — Dedicated `app_admin` pool, user disabling, and token revocation.

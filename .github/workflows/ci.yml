@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test:
-    name: Tests and RLS isolation
+    name: Tests, RLS isolation, and rate limiting
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -29,6 +29,16 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     env:
       APP_ENV: development
       APP_HOST: 127.0.0.1
@@ -39,6 +49,9 @@ jobs:
       ADMIN_ROLE_NAME: admin
       DATABASE_URL: postgresql+asyncpg://app_user:app_user_password@localhost:5433/mcp_db
       MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5433/mcp_db
+      REDIS_URL: redis://127.0.0.1:6379/0
+      RATE_LIMIT_BURST: "100000"
+      RATE_LIMIT_PER_MINUTE: "6000000"
 
     steps:
       - name: Check out repository

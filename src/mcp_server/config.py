@@ -44,9 +44,40 @@ class Settings(BaseSettings):
 
     # Redis settings
     redis_url: str = Field(
-        default="redis://localhost:6379/0",
+        default="redis://127.0.0.1:6379/0",
         alias="REDIS_URL",
         description="Redis connection URL for rate limiting and sessions",
+    )
+
+    # Rate limiting (token bucket per user)
+    rate_limit_burst: int = Field(
+        default=20,
+        ge=1,
+        alias="RATE_LIMIT_BURST",
+        description="Maximum token bucket capacity (burst) per user",
+    )
+    rate_limit_per_minute: int = Field(
+        default=60,
+        ge=1,
+        alias="RATE_LIMIT_PER_MINUTE",
+        description="Token refill rate per minute for each user",
+    )
+    rate_limit_write_cost: int = Field(
+        default=2,
+        ge=1,
+        alias="RATE_LIMIT_WRITE_COST",
+        description="Token cost for write tools; read tools cost one token",
+    )
+    rate_limit_key_ttl_seconds: int = Field(
+        default=600,
+        ge=1,
+        alias="RATE_LIMIT_KEY_TTL_SECONDS",
+        description="Idle expiry for Redis rate-limit keys (seconds)",
+    )
+    rate_limit_fail_open_reads: bool = Field(
+        default=True,
+        alias="RATE_LIMIT_FAIL_OPEN_READS",
+        description="Allow read tools when Redis is unavailable; writes always fail closed",
     )
 
     # OAuth 2.1 & Keycloak settings

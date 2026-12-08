@@ -225,7 +225,7 @@ CREATE POLICY notes_owner ON notes
 | On limit | HTTP `429`, `Retry-After` header, structured error with seconds to wait |
 | Audit | Rate-limited calls are recorded with status `rate_limited` |
 | Key expiry | Idle keys expire (for example after 10 minutes) |
-| Redis failure | Fail closed for write tools. Reads follow a documented policy. Decide and record this choice (open question in the PRD). |
+| Redis failure | Fail closed for write tools with HTTP `503` and `Retry-After: 1`. Reads fail open by default (`RATE_LIMIT_FAIL_OPEN_READS=true`) and are logged, so a Redis outage does not block read-only work. |
 
 **Pseudocode**
 
