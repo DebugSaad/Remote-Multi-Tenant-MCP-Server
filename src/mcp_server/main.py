@@ -7,10 +7,12 @@ Phase 2: Database and Domain Tools (Notes and Tasks).
 from contextlib import asynccontextmanager
 import uvicorn
 from mcp.server import MCPServer
+from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
 
 from src.mcp_server.auth.discovery import get_metadata_response
 from src.mcp_server.auth.middleware import AuthMiddleware
@@ -19,6 +21,8 @@ from src.mcp_server.auth.users import UserService
 from src.mcp_server.config import settings
 from src.mcp_server.notes.tools import register_notes_tools
 from src.mcp_server.rate_limit.limiter import RedisRateLimiter
+from src.mcp_server.sessions.manager import RedisStreamableHTTPSessionManager
+from src.mcp_server.sessions.store import RedisSessionStore
 from src.mcp_server.shared.db import close_db, init_db
 from src.mcp_server.tasks.tools import register_tasks_tools
 
@@ -46,7 +50,7 @@ async def health_check(request: Request) -> Response:
         {
             "status": "healthy",
             "service": "remote-multi-tenant-mcp-server",
-            "phase": "Phase 5 - Rate Limiting",
+            "phase": "Phase 6 - Sessions & Streaming",
         }
     )
 
@@ -72,6 +76,7 @@ def create_app(
     token_validator: TokenValidator | None = None,
     user_service: type[UserService] | UserService | None = None,
     rate_limiter: RedisRateLimiter | None = None,
+    session_store: RedisSessionStore | None = None,
 ) -> Starlette:
     """Create a new Starlette application instance with lifespan DB management and auth."""
     limiter = rate_limiter or RedisRateLimiter(
@@ -81,10 +86,27 @@ def create_app(
         write_cost=settings.rate_limit_write_cost,
         key_ttl_seconds=settings.rate_limit_key_ttl_seconds,
     )
-    app_instance = server.streamable_http_app(
-        streamable_http_path="/mcp",
-        transport_security=transport_security,
+    store = session_store or RedisSessionStore(
+        settings.redis_url,
+        ttl_seconds=settings.session_ttl_seconds,
+        max_events=settings.session_event_buffer_max,
     )
+    session_manager = RedisStreamableHTTPSessionManager(
+        server._lowlevel_server,
+        store,
+        security_settings=transport_security,
+        max_request_body_size=settings.max_request_bytes,
+        session_idle_timeout=settings.session_ttl_seconds,
+    )
+    app_instance = Starlette(
+        routes=[
+            Route("/mcp", endpoint=StreamableHTTPASGIApp(session_manager)),
+            *server._custom_starlette_routes,
+        ],
+        lifespan=lambda starlette_app: session_manager.run(),
+    )
+    app_instance.state.session_manager = session_manager
+    app_instance.state.session_store = store
     _original_lifespan = app_instance.router.lifespan_context
 
     @asynccontextmanager
@@ -97,6 +119,7 @@ def create_app(
         finally:
             await close_db()
             await limiter.close()
+            await store.close()
 
     app_instance.router.lifespan_context = app_lifespan
     app_instance.add_middleware(

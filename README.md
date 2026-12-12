@@ -222,7 +222,7 @@ pip install -r requirements.txt
 - [x] **Phase 3: Authentication** — Keycloak OAuth 2.1 integration, PKCE flow, JWKS verification, and dynamic user provisioning.
 - [x] **Phase 4: Data Isolation** — Application filter enforcement, PostgreSQL Row-Level Security (`FORCE RLS`), role hardening, and automated cross-tenant/RLS test suite.
 - [x] **Phase 5: Rate Limiting** — Redis Token Bucket with atomic Lua script (20 burst, 60/min, 2 per write), `429 Retry-After` handling, per-user isolation, and tested block/recovery behavior.
-- [ ] **Phase 6: Sessions & Resumable Streaming** — Redis session store, `Mcp-Session-Id`, and SSE event stream resume via `Last-Event-ID`.
+- [x] **Phase 6: Sessions & Resumable Streaming** — Redis session store with owner validation, sliding TTL, cross-instance session adoption, capped event buffers, and SSE resume via `Last-Event-ID`.
 - [ ] **Phase 7: Audit & Observability** — Execution logging in `audit_log`, `get_my_activity` tool, Prometheus metrics, and Grafana dashboard.
 - [ ] **Phase 8: Admin Management** — Dedicated `app_admin` pool, user disabling, and token revocation.
 - [ ] **Phase 9: Testing & Release** — Full test coverage, Locust 50-user load test (verifying 0 cross-tenant leaks), and end-to-end demo script.

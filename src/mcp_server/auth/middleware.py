@@ -300,6 +300,10 @@ class AuthMiddleware:
                 request_body,
                 self.rate_limiter.write_cost,
             )
+            try:
+                scope["state"]["jsonrpc_payload"] = json.loads(request_body)
+            except (ValueError, UnicodeDecodeError):
+                scope["state"]["jsonrpc_payload"] = None
             app_receive = _replay_receive(request_body, receive)
         else:
             cost, includes_write = 1, False

@@ -49,6 +49,20 @@ class Settings(BaseSettings):
         description="Redis connection URL for rate limiting and sessions",
     )
 
+    # Session management (Redis-backed, cross-instance)
+    session_ttl_seconds: int = Field(
+        default=1800,
+        ge=1,
+        alias="SESSION_TTL_SECONDS",
+        description="Sliding session and event-buffer expiry in seconds",
+    )
+    session_event_buffer_max: int = Field(
+        default=1000,
+        ge=1,
+        alias="SESSION_EVENT_BUFFER_MAX",
+        description="Maximum number of buffered stream events kept per session",
+    )
+
     # Rate limiting (token bucket per user)
     rate_limit_burst: int = Field(
         default=20,

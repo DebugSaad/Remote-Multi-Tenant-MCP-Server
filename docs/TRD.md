@@ -254,6 +254,14 @@ HSET rl:{user} tokens last=now; EXPIRE rl:{user} ttl
 | T-SES-8 | Closed or expired sessions are deleted, along with their event buffers. |
 | T-SES-9 | Stateful sessions are maintained for older clients such as Inspector, with a possible stateless path for newer ones. Always validate the token before creating a session. |
 
+**Implementation notes (Phase 6):**
+
+- `session:{id}` is a Redis hash holding `user_id`, `created_at`, `last_seen`, `protocol_version`, and the initialize `client_params`. Every session request validates the owner and refreshes the hash and event-buffer TTL atomically in Lua.
+- `events:{id}` is a capped sorted set and `events:{id}:seq` is the per-session increasing counter; event IDs use `{sequence}:{stream_id}` so a replay stays on the originating stream.
+- A valid Redis session missing from local process memory is adopted by rebuilding its `Connection` with the stored initialize state, so another app copy can serve it.
+- A client `DELETE` removes the session, event buffer, and counter. Idle local reaping does not delete Redis state; the sliding TTL owns expiry, so another copy can still serve the session.
+- Redis outage on session creation or validation fails closed with `503` rather than creating an untracked session.
+
 ---
 
 ## 10. Audit and Observability
