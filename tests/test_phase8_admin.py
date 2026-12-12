@@ -131,18 +131,21 @@ def _seed_user_and_audit(
     status: str = "success",
     duration_ms: int = 7,
 ) -> tuple[str, str]:
-    try:
-        return asyncio.run(
-            _seed_user_and_audit_async(
+    """Run seeding and engine disposal in the same event loop."""
+
+    async def seed_and_close() -> tuple[str, str]:
+        try:
+            return await _seed_user_and_audit_async(
                 sub,
                 role=role,
                 tool_name=tool_name,
                 status=status,
                 duration_ms=duration_ms,
             )
-        )
-    finally:
-        asyncio.run(close_db())
+        finally:
+            await close_db()
+
+    return asyncio.run(seed_and_close())
 
 
 async def _seed_user_async(sub: str) -> str:
@@ -153,10 +156,15 @@ async def _seed_user_async(sub: str) -> str:
 
 
 def _seed_user(sub: str) -> str:
-    try:
-        return asyncio.run(_seed_user_async(sub))
-    finally:
-        asyncio.run(close_db())
+    """Create a user and dispose the engine in the same event loop."""
+
+    async def seed_and_close() -> str:
+        try:
+            return await _seed_user_async(sub)
+        finally:
+            await close_db()
+
+    return asyncio.run(seed_and_close())
 
 
 def _create_session(session_id: str, user_id: str) -> None:
