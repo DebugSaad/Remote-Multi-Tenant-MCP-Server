@@ -41,6 +41,12 @@ class Settings(BaseSettings):
         alias="ADMIN_DATABASE_URL",
         description="Dedicated admin pool for system inspection",
     )
+    admin_request_timeout_seconds: float = Field(
+        default=5.0,
+        ge=0.1,
+        alias="ADMIN_REQUEST_TIMEOUT_SECONDS",
+        description="Timeout for Keycloak Admin API calls and admin operations",
+    )
 
     # Redis settings
     redis_url: str = Field(
@@ -119,6 +125,33 @@ class Settings(BaseSettings):
         default="admin",
         alias="ADMIN_ROLE_NAME",
         description="Keycloak role name for administrative access",
+    )
+
+    # Keycloak Admin API (used to revoke sessions and refresh tokens)
+    keycloak_admin_url: str | None = Field(
+        default=None,
+        alias="KEYCLOAK_ADMIN_URL",
+        description="Keycloak Admin API base, for example http://localhost:8080/admin/realms/mcp",
+    )
+    keycloak_admin_user: str = Field(
+        default="admin",
+        alias="KEYCLOAK_ADMIN_USER",
+        description="Keycloak admin username for the Admin REST API",
+    )
+    keycloak_admin_password: str | None = Field(
+        default=None,
+        alias="KEYCLOAK_ADMIN_PASSWORD",
+        description="Keycloak admin password for the Admin REST API",
+    )
+    keycloak_admin_realm: str = Field(
+        default="master",
+        alias="KEYCLOAK_ADMIN_REALM",
+        description="Realm used to obtain the Keycloak admin token",
+    )
+    keycloak_admin_client_id: str = Field(
+        default="admin-cli",
+        alias="KEYCLOAK_ADMIN_CLIENT_ID",
+        description="Client used to obtain the Keycloak admin token",
     )
 
 

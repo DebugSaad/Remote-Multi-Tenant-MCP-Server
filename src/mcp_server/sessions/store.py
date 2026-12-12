@@ -186,6 +186,48 @@ class RedisSessionStore:
         except (RedisError, OSError, asyncio.TimeoutError) as exc:
             raise SessionStoreUnavailable(str(exc)) from exc
 
+    async def ping(self) -> None:
+        """Raise ``SessionStoreUnavailable`` when Redis cannot answer."""
+        try:
+            client = await self._get_client()
+            await client.ping()
+        except (RedisError, OSError, asyncio.TimeoutError) as exc:
+            raise SessionStoreUnavailable(str(exc)) from exc
+
+    async def delete_all_for_user(self, user_id: str) -> int:
+        """
+        Delete every Redis session owned by ``user_id``.
+
+        Admin revocation is rare, so a bounded SCAN is preferable to adding a
+        second index that could drift from the authoritative session hashes.
+        """
+        deleted = 0
+        try:
+            client = await self._get_client()
+            cursor = 0
+            while True:
+                cursor, keys = await client.scan(
+                    cursor=cursor,
+                    match="session:*",
+                    count=100,
+                )
+                for key in keys:
+                    owner = await client.hget(key, "user_id")
+                    if owner != str(user_id):
+                        continue
+                    session_id = key.split(":", 1)[1]
+                    await client.delete(
+                        _session_key(session_id),
+                        _events_key(session_id),
+                        _sequence_key(session_id),
+                    )
+                    deleted += 1
+                if int(cursor) == 0:
+                    break
+        except (RedisError, OSError, asyncio.TimeoutError) as exc:
+            raise SessionStoreUnavailable(str(exc)) from exc
+        return deleted
+
     def event_store(self, session_id: str) -> "RedisEventStore":
         """Return an event store bound to one session's Redis keys."""
         return RedisEventStore(self, session_id)

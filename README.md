@@ -176,6 +176,24 @@ To guarantee zero cross-tenant data leaks, the architecture implements **defense
 | `complete_task` | Mark a task as done | `id` (UUID) | Confirmation |
 | `get_my_activity` | Review own recent tool executions | `limit` (default 20) | Array of audit events |
 
+### Admin API (Phase 8)
+
+Admin routes use the same Bearer authentication as `/mcp`, then require the resolved database role `admin`. A valid non-admin token receives a generic `403` before the dedicated `app_admin` pool is opened.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /admin/users` | List users with total calls and last activity (`limit`, `offset`, `search`) |
+| `GET /admin/users/{user_id}` | Read one user and usage summary |
+| `GET /admin/users/{user_id}/activity` | Read that user's audit rows |
+| `GET /admin/audit` | Read system-wide audit rows (`user_id`, `tool`, `status`, `limit`, `offset`) |
+| `POST /admin/users/{user_id}/disable` | Set `is_active = false`, delete Redis sessions, and log out Keycloak sessions |
+| `POST /admin/users/{user_id}/enable` | Re-enable a disabled account |
+| `POST /admin/users/{user_id}/revoke` | Revoke Redis sessions and Keycloak sessions without disabling the account |
+
+The `app_admin` role is subject to Row-Level Security. A narrow policy allows it to read all `audit_log` rows; it has no access to `notes` or `tasks` and cannot insert, update, or delete audit rows. Disabling takes effect on the user's next request because `is_active` is checked after every token validation. Already-issued access tokens remain cryptographically valid until their short lifetime ends, but they are rejected immediately; the Keycloak logout also prevents refresh.
+
+Admin endpoints fail closed with `503` when Redis or the Keycloak Admin API is unavailable.
+
 ---
 
 ## 6. Getting Started
@@ -224,7 +242,7 @@ pip install -r requirements.txt
 - [x] **Phase 5: Rate Limiting** — Redis Token Bucket with atomic Lua script (20 burst, 60/min, 2 per write), `429 Retry-After` handling, per-user isolation, and tested block/recovery behavior.
 - [x] **Phase 6: Sessions & Resumable Streaming** — Redis session store with owner validation, sliding TTL, cross-instance session adoption, capped event buffers, and SSE resume via `Last-Event-ID`.
 - [ ] **Phase 7: Audit & Observability** — Execution logging in `audit_log`, `get_my_activity` tool, Prometheus metrics, and Grafana dashboard.
-- [ ] **Phase 8: Admin Management** — Dedicated `app_admin` pool, user disabling, and token revocation.
+- [x] **Phase 8: Admin Management** — Dedicated `app_admin` pool, user list and usage inspection, user disabling, and session/token revocation.
 - [ ] **Phase 9: Testing & Release** — Full test coverage, Locust 50-user load test (verifying 0 cross-tenant leaks), and end-to-end demo script.
 
 ---

@@ -272,6 +272,10 @@ HSET rl:{user} tokens last=now; EXPIRE rl:{user} ttl
 - Written for success, error, and rate-limited outcomes.
 - Never store tokens, secrets, or content.
 
+**Admin reads (Phase 8 decision):** admin inspection uses a dedicated `app_admin` connection pool with a role-targeted `SELECT` policy on `audit_log` (`USING (true)`), not a session flag and not `BYPASSRLS`. `app_admin` has `SELECT` on `users` and `audit_log` plus column-level `UPDATE (is_active)` on `users`; it has no access to `notes` or `tasks` and cannot write audit rows. Admin endpoints check the resolved database role before opening this pool and fail closed when Redis is unavailable.
+
+Disabling a user sets `is_active = false`, deletes the user's Redis sessions, and logs out their Keycloak sessions. The `is_active` check on every request rejects a still-valid access token immediately; the Keycloak logout prevents refresh.
+
 ### 10.2 Metrics (Prometheus)
 
 | Metric | Type | Labels |
