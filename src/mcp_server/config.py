@@ -23,7 +23,37 @@ class Settings(BaseSettings):
     app_host: str = Field(default="127.0.0.1", alias="APP_HOST")
     app_port: int = Field(default=8000, alias="APP_PORT")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_json: bool = Field(
+        default=True,
+        alias="LOG_JSON",
+        description="Emit structured JSON logs instead of plain text",
+    )
     max_request_bytes: int = Field(default=1048576, alias="MAX_REQUEST_BYTES")
+    request_id_header: str = Field(
+        default="X-Request-ID",
+        alias="REQUEST_ID_HEADER",
+        description="Header used to accept or return a request ID",
+    )
+
+    # Health checks
+    health_check_timeout_seconds: float = Field(
+        default=5.0,
+        ge=0.1,
+        alias="HEALTH_CHECK_TIMEOUT_SECONDS",
+        description="Timeout for each PostgreSQL and Redis health probe",
+    )
+
+    # Prometheus metrics exposure
+    metrics_enabled: bool = Field(
+        default=True,
+        alias="METRICS_ENABLED",
+        description="Expose GET /metrics",
+    )
+    metrics_allowed_networks: str = Field(
+        default="127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+        alias="METRICS_ALLOWED_NETWORKS",
+        description="Comma-separated CIDRs allowed to scrape /metrics",
+    )
 
     # Database URLs
     database_url: str = Field(

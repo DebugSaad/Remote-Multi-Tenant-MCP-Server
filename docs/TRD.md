@@ -272,6 +272,8 @@ HSET rl:{user} tokens last=now; EXPIRE rl:{user} ttl
 - Written for success, error, and rate-limited outcomes.
 - Never store tokens, secrets, or content.
 
+**Implementation:** `server.call_tool` is wrapped once at startup, so both successful results and exceptions are observed before the SDK converts errors into tool results. The rate-limit 429 path in the auth middleware writes `rate_limited` rows for the `tools/call` names in the rejected payload. Every insert uses the normal `app_user` transaction and RLS policy; a failed audit write is logged but never turns a successful tool call into a client-visible failure. `get_my_activity` accepts `limit` 1–50 (default 20) and reads through the same RLS-scoped path.
+
 ### 10.2 Metrics (Prometheus)
 
 | Metric | Type | Labels |
@@ -285,11 +287,15 @@ HSET rl:{user} tokens last=now; EXPIRE rl:{user} ttl
 
 **Do not label metrics by user ID** (high cardinality).
 
+**Implementation:** all collectors live in a private registry so repeated app construction cannot double-register them. `mcp_active_sessions` follows the in-memory transport set, and `mcp_db_pool_in_use` is read from the SQLAlchemy pool at scrape time.
+
 ### 10.3 Health and logging
 
 - `GET /health` returns status plus Postgres and Redis checks.
 - `GET /metrics` is reachable from the internal network only.
 - Logs are JSON with a request ID, user ID (internal UUID), tool, status, duration. No tokens or content.
+
+**Implementation:** the two health probes run concurrently and are bounded by `HEALTH_CHECK_TIMEOUT_SECONDS`; the endpoint returns `503` with per-dependency states when either fails. `/metrics` is public to the middleware (Prometheus carries no bearer token) but the route checks the direct socket peer against `METRICS_ALLOWED_NETWORKS` and ignores forwarded headers. The JSON formatter emits only a fixed allowlist of fields, and the request context middleware accepts or generates `X-Request-ID` and echoes it on every response.
 
 ---
 

@@ -186,6 +186,14 @@ class RedisSessionStore:
         except (RedisError, OSError, asyncio.TimeoutError) as exc:
             raise SessionStoreUnavailable(str(exc)) from exc
 
+    async def ping(self) -> None:
+        """Raise ``SessionStoreUnavailable`` when Redis cannot answer."""
+        try:
+            client = await self._get_client()
+            await client.ping()
+        except (RedisError, OSError, asyncio.TimeoutError) as exc:
+            raise SessionStoreUnavailable(str(exc)) from exc
+
     def event_store(self, session_id: str) -> "RedisEventStore":
         """Return an event store bound to one session's Redis keys."""
         return RedisEventStore(self, session_id)

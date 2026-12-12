@@ -174,7 +174,32 @@ To guarantee zero cross-tenant data leaks, the architecture implements **defense
 | `add_task` | Track a task with optional due date | `title`, `due_date` (optional ISO date) | Task ID |
 | `list_tasks` | List user tasks | `status` (open / done), `limit` | Array of tasks |
 | `complete_task` | Mark a task as done | `id` (UUID) | Confirmation |
-| `get_my_activity` | Review own recent tool executions | `limit` (default 20) | Array of audit events |
+| `get_my_activity` | Review own recent tool executions | `limit` (1–50, default 20) | Array of `{tool_name, status, duration_ms, created_at}` |
+
+### Audit & Observability (Phase 7)
+
+Every tool execution writes exactly one `audit_log` row through the `app_user` connection with `app.current_user_id` set, so the existing RLS policy decides ownership. Rows are written for `success`, `error`, and `rate_limited` outcomes and contain only the internal user UUID, tool name, status, duration, and timestamp. Tokens, request bodies, and note or task content are never stored or logged.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness plus separate PostgreSQL and Redis checks (`200` healthy, `503` degraded) |
+| `GET /metrics` | Prometheus text exposition, reachable from `METRICS_ALLOWED_NETWORKS` only |
+| `get_my_activity` | Users read their own newest audit rows; RLS is the final boundary |
+
+Prometheus metrics (never labelled by user ID):
+
+| Metric | Type | Labels |
+|---|---|---|
+| `mcp_requests_total` | Counter | `tool`, `status` |
+| `mcp_request_duration_seconds` | Histogram | `tool` |
+| `mcp_rate_limited_total` | Counter | none |
+| `mcp_auth_failures_total` | Counter | `reason` |
+| `mcp_active_sessions` | Gauge | none |
+| `mcp_db_pool_in_use` | Gauge | none |
+
+Logs are single-line JSON with `request_id`, internal `user_id`, `tool`, `status`, and `duration_ms`. Set `LOG_JSON=false` for plain text. The request ID comes from `X-Request-ID` when supplied and is always echoed in the response.
+
+Start the local observability stack with `docker compose up -d prometheus grafana`. Prometheus scrapes `host.docker.internal:8000/metrics`; Grafana is on `127.0.0.1:3000` with the `MCP Server Overview` dashboard provisioned from `infra/grafana`. Set `GRAFANA_ADMIN_PASSWORD` in `.env` first. The scrape target must be reachable from the Docker bridge, so run the app with a reachable `APP_HOST` (for example `0.0.0.0`) or change `infra/prometheus/prometheus.yml`.
 
 ---
 
@@ -188,7 +213,7 @@ To guarantee zero cross-tenant data leaks, the architecture implements **defense
 ```bash
 cp .env.example .env
 ```
-Ensure all required passwords in `.env` are set (`POSTGRES_PASSWORD`, `APP_USER_PASSWORD`, `APP_ADMIN_PASSWORD`, `REDIS_PASSWORD`).
+Ensure all required passwords in `.env` are set (`POSTGRES_PASSWORD`, `APP_USER_PASSWORD`, `APP_ADMIN_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`).
 
 ### 3. Start PostgreSQL and Redis
 ```bash
@@ -223,7 +248,7 @@ pip install -r requirements.txt
 - [x] **Phase 4: Data Isolation** — Application filter enforcement, PostgreSQL Row-Level Security (`FORCE RLS`), role hardening, and automated cross-tenant/RLS test suite.
 - [x] **Phase 5: Rate Limiting** — Redis Token Bucket with atomic Lua script (20 burst, 60/min, 2 per write), `429 Retry-After` handling, per-user isolation, and tested block/recovery behavior.
 - [x] **Phase 6: Sessions & Resumable Streaming** — Redis session store with owner validation, sliding TTL, cross-instance session adoption, capped event buffers, and SSE resume via `Last-Event-ID`.
-- [ ] **Phase 7: Audit & Observability** — Execution logging in `audit_log`, `get_my_activity` tool, Prometheus metrics, and Grafana dashboard.
+- [x] **Phase 7: Audit & Observability** — Per-call audit rows for success/error/rate-limited outcomes, `get_my_activity`, Prometheus metrics, dependency health checks, JSON logs, and a provisioned Grafana dashboard.
 - [ ] **Phase 8: Admin Management** — Dedicated `app_admin` pool, user disabling, and token revocation.
 - [ ] **Phase 9: Testing & Release** — Full test coverage, Locust 50-user load test (verifying 0 cross-tenant leaks), and end-to-end demo script.
 

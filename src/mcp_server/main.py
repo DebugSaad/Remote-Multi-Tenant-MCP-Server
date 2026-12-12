@@ -1,7 +1,8 @@
 """
 Remote Multi-Tenant MCP Server.
 Built with the official MCP Python SDK v2 using MCPServer (ignoring FastMCP).
-Phase 2: Database and Domain Tools (Notes and Tasks).
+Phase 7: Audit logging, activity tool, Prometheus metrics, health checks, and
+structured JSON logs.
 """
 
 from contextlib import asynccontextmanager
@@ -11,15 +12,20 @@ from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
 from starlette.routing import Route
 
+from src.mcp_server.audit.instrumentation import instrument_server
+from src.mcp_server.audit.tools import register_audit_tools
 from src.mcp_server.auth.discovery import get_metadata_response
 from src.mcp_server.auth.middleware import AuthMiddleware
 from src.mcp_server.auth.token_validator import TokenValidator
 from src.mcp_server.auth.users import UserService
 from src.mcp_server.config import settings
 from src.mcp_server.notes.tools import register_notes_tools
+from src.mcp_server.observability.json_logging import configure_logging
+from src.mcp_server.observability.request_context import RequestContextMiddleware
+from src.mcp_server.observability.routes import register_observability_routes
 from src.mcp_server.rate_limit.limiter import RedisRateLimiter
 from src.mcp_server.sessions.manager import RedisStreamableHTTPSessionManager
 from src.mcp_server.sessions.store import RedisSessionStore
@@ -29,7 +35,7 @@ from src.mcp_server.tasks.tools import register_tasks_tools
 # 1. Initialize the low-level MCPServer instance
 server = MCPServer(
     name="remote-mcp-server",
-    version="0.3.0",
+    version="0.4.0",
 )
 
 # 2. Keep 'ping' tool as a lightweight sanity check
@@ -38,23 +44,18 @@ def ping() -> str:
     """Simple ping tool returning 'pong'."""
     return "pong"
 
-# 3. Register Phase 2 Domain Tools
+# 3. Register Phase 2 Domain Tools and the Phase 7 activity tool
 register_notes_tools(server)
 register_tasks_tools(server)
+register_audit_tools(server)
 
-# 4. Add a GET /health endpoint using @server.custom_route()
-@server.custom_route("/health", methods=["GET"])
-async def health_check(request: Request) -> Response:
-    """Public health check endpoint reporting server status."""
-    return JSONResponse(
-        {
-            "status": "healthy",
-            "service": "remote-multi-tenant-mcp-server",
-            "phase": "Phase 6 - Sessions & Streaming",
-        }
-    )
+# 4. Observe every tool call exactly once (audit, metrics, structured log)
+instrument_server(server)
 
-# 5. OAuth 2.0 Protected Resource Metadata Endpoints (RFC 9728)
+# 5. Health checks and internal-only Prometheus metrics
+register_observability_routes(server)
+
+# 6. OAuth 2.0 Protected Resource Metadata Endpoints (RFC 9728)
 @server.custom_route("/.well-known/oauth-protected-resource", methods=["GET", "OPTIONS"])
 async def oauth_protected_resource(request: Request) -> Response:
     """Return RFC 9728 Protected Resource Metadata (root path)."""
@@ -66,7 +67,7 @@ async def oauth_protected_resource_mcp(request: Request) -> Response:
     """Return RFC 9728 Protected Resource Metadata (/mcp suffixed path)."""
     return get_metadata_response(request)
 
-# 6. Application Factory for Streamable HTTP ASGI application
+# 7. Application Factory for Streamable HTTP ASGI application
 transport_security = TransportSecuritySettings(
     enable_dns_rebinding_protection=settings.app_env != "development"
 )
@@ -79,6 +80,7 @@ def create_app(
     session_store: RedisSessionStore | None = None,
 ) -> Starlette:
     """Create a new Starlette application instance with lifespan DB management and auth."""
+    configure_logging()
     limiter = rate_limiter or RedisRateLimiter(
         settings.redis_url,
         burst=settings.rate_limit_burst,
@@ -128,6 +130,9 @@ def create_app(
         user_service=user_service,
         rate_limiter=limiter,
     )
+    # Added last so it is the outermost middleware and every request, including
+    # rejected authentication attempts, receives a correlation ID.
+    app_instance.add_middleware(RequestContextMiddleware)
     return app_instance
 
 

@@ -14,9 +14,16 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from src.mcp_server.audit.instrumentation import extract_tool_names
+from src.mcp_server.audit.repository import AuditRepository
 from src.mcp_server.auth.token_validator import TokenValidationError, TokenValidator
 from src.mcp_server.auth.users import UserDisabledError, UserService
 from src.mcp_server.config import settings
+from src.mcp_server.observability.metrics import (
+    record_auth_failure,
+    record_rate_limited,
+    record_request,
+)
 from src.mcp_server.rate_limit.limiter import (
     RateLimiterUnavailable,
     RedisRateLimiter,
@@ -27,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 PUBLIC_PATHS = frozenset({
     "/health",
+    "/metrics",
     "/.well-known/oauth-protected-resource",
     "/.well-known/oauth-protected-resource/mcp",
 })
@@ -175,6 +183,7 @@ class AuthMiddleware:
 
         # 1. Check for missing or malformed Authorization header
         if not auth_header or not auth_header.strip().lower().startswith("bearer "):
+            record_auth_failure("missing_token")
             metadata_url = f"{settings.mcp_resource_url.rstrip('/')}/.well-known/oauth-protected-resource/mcp"
             www_auth = f'Bearer resource_metadata="{metadata_url}", scope="{settings.mcp_scope}"'
 
@@ -199,6 +208,7 @@ class AuthMiddleware:
         try:
             claims = self.token_validator.validate_token(raw_token)
         except TokenValidationError as exc:
+            record_auth_failure("invalid_token")
             metadata_url = f"{settings.mcp_resource_url.rstrip('/')}/.well-known/oauth-protected-resource/mcp"
             www_auth = (
                 f'Bearer resource_metadata="{metadata_url}", '
@@ -221,6 +231,7 @@ class AuthMiddleware:
             await response(scope, receive, send)
             return
         except Exception:
+            record_auth_failure("invalid_token")
             logger.exception("Unexpected error during token verification")
             metadata_url = f"{settings.mcp_resource_url.rstrip('/')}/.well-known/oauth-protected-resource/mcp"
             www_auth = (
@@ -248,6 +259,7 @@ class AuthMiddleware:
         try:
             user = await self.user_service.get_or_create_user(claims)
         except UserDisabledError as exc:
+            record_auth_failure("disabled_user")
             response = JSONResponse(
                 {
                     "error": "forbidden",
@@ -262,6 +274,7 @@ class AuthMiddleware:
             await response(scope, receive, send)
             return
         except Exception as exc:
+            record_auth_failure("identity_error")
             response = JSONResponse(
                 {
                     "error": "server_error",
@@ -343,6 +356,24 @@ class AuthMiddleware:
             else:
                 if not decision.allowed:
                     retry_after = max(1, decision.retry_after_seconds)
+                    payload = scope.get("state", {}).get("jsonrpc_payload")
+                    tool_names = extract_tool_names(payload)
+                    record_rate_limited()
+                    for tool_name in tool_names:
+                        record_request(tool_name, "rate_limited")
+                    if tool_names:
+                        try:
+                            await AuditRepository.record_many(
+                                user.id,
+                                tool_names,
+                                "rate_limited",
+                                duration_ms=0,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Could not write rate-limit audit rows",
+                                exc_info=True,
+                            )
                     response = JSONResponse(
                         {
                             "error": "rate_limited",

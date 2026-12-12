@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # The MCP server runs on the host. Docker Desktop resolves this name; Linux
+  # gets it from the extra_hosts entry in docker-compose.yml.
+  - job_name: mcp-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8000"]

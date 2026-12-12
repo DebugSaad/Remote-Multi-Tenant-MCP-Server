@@ -67,6 +67,11 @@ def get_engine() -> AsyncEngine:
     return _engine
 
 
+def get_engine_if_initialized() -> Optional[AsyncEngine]:
+    """Return the engine only when startup already created it."""
+    return _engine
+
+
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
     """Return the active async session factory, initializing it if necessary."""
     if _session_factory is None:

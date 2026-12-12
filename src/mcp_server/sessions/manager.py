@@ -42,6 +42,7 @@ from mcp.server.streamable_http_manager import (
 )
 from mcp.shared.jsonrpc_dispatcher import JSONRPCDispatcher
 
+from src.mcp_server.observability.metrics import set_active_sessions
 from src.mcp_server.sessions.store import (
     RedisSessionStore,
     SessionStoreUnavailable,
@@ -128,6 +129,14 @@ class RedisStreamableHTTPSessionManager(StreamableHTTPSessionManager):
     # ------------------------------------------------------------------
     # Session admission and request routing
     # ------------------------------------------------------------------
+    @property
+    def active_session_count(self) -> int:
+        """Number of sessions currently held in this process."""
+        return len(self._server_instances)
+
+    def _publish_session_count(self) -> None:
+        set_active_sessions(len(self._server_instances))
+
     def _new_transport(self, session_id: str) -> StreamableHTTPServerTransport:
         """Create a transport bound to this session's Redis event buffer."""
         event_store: EventStore = self.session_store.event_store(session_id)
@@ -147,6 +156,7 @@ class RedisStreamableHTTPSessionManager(StreamableHTTPSessionManager):
         session_id = uuid4().hex
         transport = self._new_transport(session_id)
         self._server_instances[session_id] = transport
+        self._publish_session_count()
         logger.info("Created new transport with session ID: %s", session_id)
         return transport
 
@@ -311,6 +321,7 @@ class RedisStreamableHTTPSessionManager(StreamableHTTPSessionManager):
         )
         transport = self._new_transport(session_id)
         self._server_instances[session_id] = transport
+        self._publish_session_count()
         logger.info("Adopted session %s from Redis", session_id[:64])
 
         try:
@@ -443,6 +454,7 @@ class RedisStreamableHTTPSessionManager(StreamableHTTPSessionManager):
         """Forget the local session and optionally delete its Redis record and events."""
         self._server_instances.pop(session_id, None)
         self._session_owners.pop(session_id, None)
+        self._publish_session_count()
 
         if delete_redis:
             try:
