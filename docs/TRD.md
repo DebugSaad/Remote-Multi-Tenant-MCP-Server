@@ -274,6 +274,10 @@ HSET rl:{user} tokens last=now; EXPIRE rl:{user} ttl
 
 **Implementation:** `server.call_tool` is wrapped once at startup, so both successful results and exceptions are observed before the SDK converts errors into tool results. The rate-limit 429 path in the auth middleware writes `rate_limited` rows for the `tools/call` names in the rejected payload. Every insert uses the normal `app_user` transaction and RLS policy; a failed audit write is logged but never turns a successful tool call into a client-visible failure. `get_my_activity` accepts `limit` 1–50 (default 20) and reads through the same RLS-scoped path.
 
+**Admin reads (Phase 8 decision):** admin inspection uses a dedicated `app_admin` connection pool with a role-targeted `SELECT` policy on `audit_log` (`USING (true)`), not a session flag and not `BYPASSRLS`. `app_admin` has `SELECT` on `users` and `audit_log` plus column-level `UPDATE (is_active)` on `users`; it has no access to `notes` or `tasks` and cannot write audit rows. Admin endpoints check the resolved database role before opening this pool and fail closed when Redis is unavailable.
+
+Disabling a user sets `is_active = false`, deletes the user's Redis sessions, and logs out their Keycloak sessions. The `is_active` check on every request rejects a still-valid access token immediately; the Keycloak logout prevents refresh.
+
 ### 10.2 Metrics (Prometheus)
 
 | Metric | Type | Labels |
