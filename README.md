@@ -231,18 +231,20 @@ Admin endpoints fail closed with `503` when Redis or the Keycloak Admin API is u
 ```bash
 cp .env.example .env
 ```
-Ensure all required passwords in `.env` are set (`POSTGRES_PASSWORD`, `APP_USER_PASSWORD`, `APP_ADMIN_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`).
+Ensure all required passwords in `.env` are set (`POSTGRES_PASSWORD`, `APP_USER_PASSWORD`, `APP_ADMIN_PASSWORD`, `REDIS_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`). The `KEYCLOAK_ADMIN_PASSWORD` value is also used by `scripts/setup_keycloak.py` and the server's Keycloak Admin API client.
 
-### 3. Start PostgreSQL and Redis
+### 3. Start Local Services
 ```bash
-docker compose up -d
+docker compose up -d postgres redis keycloak
 ```
-Verify that both containers report `(healthy)`:
+Verify that the containers report `(healthy)`:
 ```bash
 docker compose ps
 ```
 - PostgreSQL is bound to `127.0.0.1:5433` (configured with `app_user` and `app_admin` roles).
 - Redis is bound to `127.0.0.1:6379` (password protected, 128MB LRU memory cap).
+- Keycloak is bound to `127.0.0.1:8080` (realm `mcp`, public client `mcp-inspector`).
+- Prometheus and Grafana are optional: `docker compose up -d prometheus grafana` (see the observability section above).
 
 ### 4. Install Dependencies
 ```bash
@@ -255,9 +257,65 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### 5. Apply Database Migrations
+```bash
+alembic upgrade head
+```
+
+### 6. Configure the Keycloak Realm
+With Keycloak healthy, create the documented realm, client, `admin` role, and demo users (`ali` as a regular tenant and `sara` as an admin, both with password `password123`):
+```bash
+python scripts/setup_keycloak.py
+```
+The script reads `KEYCLOAK_ADMIN_PASSWORD` from `.env` and exports the realm configuration to `infra/keycloak/mcp-realm.json`. To start from a clean database and Keycloak volume, run `docker compose down -v` first and bring services up again.
+
+### 7. Run the Server
+```bash
+python -m uvicorn src.mcp_server.main:app --host 127.0.0.1 --port 8000
+```
+Check `http://127.0.0.1:8000/health`; it should report PostgreSQL and Redis as `ok`.
+
+### 8. Run the End-to-End Demo
+With the server running in another terminal:
+```bash
+python scripts/e2e_demo.py
+```
+The demo logs in as two independent tenants (`ali` and `sara`), opens MCP sessions, exercises notes/tasks CRUD, attempts cross-tenant reads/deletes/updates, checks per-user audit activity, performs admin inspection/disable/enable/revoke, scrapes `/metrics`, and prints `DEMO PASSED`. Use `--skip-admin-mutations` for a read-only admin demo or `--skip-metrics` when `/metrics` is restricted. Tokens can be passed directly with `--token-a`, `--token-b`, and `--admin-token`.
+
 ---
 
-## 7. Version 1 Roadmap
+## 7. Testing & Release (Phase 9)
+
+### Automated Test Suite
+```bash
+pytest -q --cov=src --cov-report=term-missing
+```
+- Verifies tools and validation, auth, RLS isolation, rate limiting, sessions/streaming, audit/observability, and admin endpoints against local PostgreSQL, Redis, and mocks for Keycloak edge cases.
+- `.coveragerc` enables greenlet and thread concurrency tracking so async SQLAlchemy repository code is measured correctly.
+- Latest local result: **116 passed**, **96% total coverage** (`1802` statements, `66` missed).
+
+### Load Test (50 Concurrent Tenants)
+```bash
+python scripts/setup_load_users.py --count 50
+# Bash:
+LOAD_TEST_REPORT_PATH=docs/load-test-results.json \
+locust -f locustfile.py --headless -u 50 -r 10 -t 60s \
+  --host http://127.0.0.1:8000 --html docs/load-test-report.html
+```
+On PowerShell, set `$env:LOAD_TEST_REPORT_PATH="docs/load-test-results.json"` and run `.\.venv\Scripts\locust.exe` with the same flags.
+
+Latest result: **1,451 requests, 0 failures, 0 cross-tenant leaks** over 60 seconds (50 users, 24.40 req/s, p95 200 ms). Full metrics, per-endpoint latency, isolation checks, and bottlenecks are in [`docs/load-test-results.md`](docs/load-test-results.md); the raw summary and HTML report are `docs/load-test-results.json` and `docs/load-test-report.html`.
+
+### Release Checklist
+1. Run `docker compose up -d postgres redis keycloak`, then `alembic upgrade head`.
+2. Start the server and confirm `GET /health` returns `200` with both checks `ok`.
+3. Run `python scripts/e2e_demo.py` and confirm `DEMO PASSED`.
+4. Run the test suite with coverage and the 50-user load test; confirm zero leaks.
+5. For a shared deployment, set real secrets only in environment variables, use HTTPS, and restrict `/metrics` and admin access.
+
+---
+
+## 8. Version 1 Roadmap
 
 - [x] **Phase 0: Setup** — Docker Compose (Postgres RLS roles, Redis auth/capping), environment configuration, project documentation.
 - [x] **Phase 1: Basic MCP Server** — Minimal FastAPI server with Streamable HTTP transport, dummy tool, and `/health`.
@@ -268,10 +326,10 @@ pip install -r requirements.txt
 - [x] **Phase 6: Sessions & Resumable Streaming** — Redis session store with owner validation, sliding TTL, cross-instance session adoption, capped event buffers, and SSE resume via `Last-Event-ID`.
 - [x] **Phase 7: Audit & Observability** — Per-call audit rows for success/error/rate-limited outcomes, `get_my_activity`, Prometheus metrics, dependency health checks, JSON logs, and a provisioned Grafana dashboard.
 - [x] **Phase 8: Admin Management** - Dedicated `app_admin` pool, user list and usage inspection, user disabling, and session/token revocation.
-- [ ] **Phase 9: Testing & Release** — Full test coverage, Locust 50-user load test (verifying 0 cross-tenant leaks), and end-to-end demo script.
+- [x] **Phase 9: Testing & Release** — Full test coverage, Locust 50-user load test (verifying 0 cross-tenant leaks), and end-to-end demo script.
 
 ---
 
-## License
+## 9. License
 
 Internal / MIT License. Designed for private, multi-user AI tool integration.

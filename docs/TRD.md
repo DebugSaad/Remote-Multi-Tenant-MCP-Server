@@ -352,6 +352,8 @@ All configuration is through environment variables. Provide `.env.example`. Neve
 
 Method: Locust or k6 with several users running mixed tool calls, with results and bottlenecks recorded in `docs/`.
 
+**Implementation notes (Phase 9):** The local 50-user Locust run completed 1,451 requests with 0 failures, 0 cross-tenant leaks, 24.40 req/s, and p95 200 ms overall (worst tool-call p95 230 ms). Handshake latency during the 10 users/second ramp dominated the tail (`initialize` p95 ~2.4 s), while steady-state tool-call medians were 33-68 ms. Full metrics, isolation checks, bottlenecks, and reproduction steps are in `docs/load-test-results.md`. The automated suite runs with `--cov=src --cov-report=term-missing --cov-fail-under=90` in CI; `.coveragerc` enables greenlet/thread concurrency tracking for async SQLAlchemy code.
+
 ---
 
 ## 14. Security Requirements

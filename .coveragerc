@@ -1,0 +1,10 @@
+[run]
+source = src
+concurrency =
+    greenlet
+    thread
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if TYPE_CHECKING:

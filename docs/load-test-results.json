@@ -1,0 +1,16 @@
+{
+  "users": 50,
+  "total_requests": 1451,
+  "total_failures": 0,
+  "average_response_ms": 108.42202157132887,
+  "p95_response_ms": 200,
+  "isolation": {
+    "simulated_tenants": 50,
+    "registered_notes": 228,
+    "foreign_probes": 216,
+    "list_checks": 323,
+    "task_checks": 142,
+    "leak_count": 0,
+    "leaks": []
+  }
+}

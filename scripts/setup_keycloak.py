@@ -419,7 +419,8 @@ def export_realm(client: httpx.Client, headers: dict, out_path: Path) -> None:
 def main():
     logger.info("Connecting to Keycloak Admin at %s...", KEYCLOAK_BASE_URL)
     with httpx.Client(timeout=15.0) as client:
-        admin_token = get_admin_token(client, password="admin_super_secret")
+        admin_password = settings.keycloak_admin_password or "admin_super_secret"
+        admin_token = get_admin_token(client, password=admin_password)
         headers = {"Authorization": f"Bearer {admin_token}", "Content-Type": "application/json"}
 
         # 1. Setup Realm
