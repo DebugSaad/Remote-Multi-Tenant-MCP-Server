@@ -49,6 +49,7 @@ jobs:
       ADMIN_ROLE_NAME: admin
       DATABASE_URL: postgresql+asyncpg://app_user:app_user_password@localhost:5433/mcp_db
       MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5433/mcp_db
+      ADMIN_DATABASE_URL: postgresql+asyncpg://app_admin:app_admin_password@localhost:5433/mcp_db
       REDIS_URL: redis://127.0.0.1:6379/0
       RATE_LIMIT_BURST: "100000"
       RATE_LIMIT_PER_MINUTE: "6000000"
